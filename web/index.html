@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CA Catalogue</title>
+
+    <style>
+        body {
+            font-family: sans-serif;
+        }
+
+        form {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 1em;
+            margin-bottom: 1em;
+        }
+
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25em;
+        }
+
+        input {
+            width: 6em;
+        }
+
+        canvas {
+            display: block;
+            max-width: 100%;
+            image-rendering: pixelated;
+            border: 1px solid black;
+        }
+    </style>
+</head>
+<body>
+    <form id="parameters">
+        <label>
+            Even rule
+            <input id="even-rule" type="number"
+                   min="0" max="23" value="10" required>
+        </label>
+
+        <label>
+            Odd rule
+            <input id="odd-rule" type="number"
+                   min="0" max="23" value="5" required>
+        </label>
+
+        <label>
+            Cells
+            <input id="size" type="number"
+                   min="2" max="4096" step="2" value="512" required>
+        </label>
+
+        <label>
+            Generations
+            <input id="generations" type="number"
+                   min="1" max="4096" value="512" required>
+        </label>
+
+        <button type="submit" disabled>Generate</button>
+    </form>
+
+    <canvas></canvas>
+
+    <script type="module">
+        import createModule from "./main.js";
+
+        const wasm = await createModule();
+
+        const form = document.querySelector("#parameters");
+        const canvas = document.querySelector("canvas");
+        const ctx = canvas.getContext("2d");
+
+        function generate() {
+            const evenRule = document.querySelector("#even-rule").valueAsNumber;
+            const oddRule = document.querySelector("#odd-rule").valueAsNumber;
+            const size = document.querySelector("#size").valueAsNumber;
+            const generations = document.querySelector("#generations").valueAsNumber;
+
+            canvas.width = size;
+            canvas.height = generations;
+
+            const image = ctx.createImageData(size, generations);
+            const pixels = image.data;
+
+            const ptr = wasm._malloc(size);
+            if (!ptr) throw new Error("Allocation failed");
+
+            try {
+                const cells = wasm.HEAPU8.subarray(ptr, ptr + size);
+
+                // Initial configuration: one active cell.
+                cells.fill(0);
+                cells[size / 2] = 1;
+
+                for (let y = 0; y < generations; y++) {
+                    for (let x = 0; x < size; x++) {
+                        const i = (y * size + x) * 4;
+                        const color = cells[x] ? 0 : 255;
+
+                        pixels[i + 0] = color;
+                        pixels[i + 1] = color;
+                        pixels[i + 2] = color;
+                        pixels[i + 3] = 255;
+                    }
+
+                    wasm._step(ptr, size, evenRule, oddRule);
+                }
+
+                ctx.putImageData(image, 0, 0);
+            } finally {
+                wasm._free(ptr);
+            }
+        }
+
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            generate();
+        });
+
+        form.querySelector("button").disabled = false;
+
+        generate();
+    </script>
+</body>
+</html>
